@@ -91,3 +91,11 @@ class ApiContracts(unittest.TestCase):
                                 {"Content-Type": "application/json"})
         self.assertEqual(response[0], 404)
         self.assertEqual(response[1]["error"]["code"], "not_found")
+
+    def test_rotation_actions_are_registered_on_full_app(self):
+        from service.domain import workflow
+
+        names = sorted(workflow.ACTIONS)
+        for action in ("stage-rotation-roster", "draw-rotation-opening",
+                       "read-rotation-schedule", "read-rotation-assignment"):
+            self.assertIn(action, names)

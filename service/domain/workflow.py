@@ -1,5 +1,5 @@
 """Wire the operator's actions to publication, input, and exposure transactions."""
-from . import dispatch, editions, events, live_sources, strategy
+from . import dispatch, editions, events, live_sources, rotation, strategy
 
 
 def configure(db):
@@ -7,6 +7,7 @@ def configure(db):
     live_sources.configure(db)
     dispatch.configure(db)
     events.configure(db)
+    rotation.configure(db)
 
 
 def publish(db, data):
@@ -61,6 +62,10 @@ ACTIONS = {
     'decision-preview': lambda db, data: strategy.preview(data),
     'read-decision-receipt': dispatch.review,
     'compare-receipt-inputs': dispatch.changes_since_receipt,
+    strategy.ACTIONS['rotation_stage']: rotation.stage,
+    strategy.ACTIONS['rotation_draw']: rotation.draw,
+    strategy.ACTIONS['rotation_read']: rotation.read_schedule,
+    strategy.ACTIONS['rotation_assignment']: rotation.read_assignment,
     'read-feedback-timeline': events.timeline,
     'read-feedback-summary': lambda db, data: events.summary(db, data, strategy),
     'unresolved-feedback': lambda db, data: events.unresolved(db, data, strategy),
@@ -69,4 +74,5 @@ ACTIONS = {
 if strategy.SHADOW:
     ACTIONS['mirror-search-query'] = lambda db, data: dispatch.mirror(db, data, strategy)
 
-REPLAY_ACTIONS = {strategy.ACTIONS[action] for action in ('stage', 'publish', 'bind', 'observe', 'feedback')}
+REPLAY_ACTIONS = {strategy.ACTIONS[action]
+                  for action in ('stage', 'publish', 'bind', 'observe', 'feedback', 'rotation_stage')}

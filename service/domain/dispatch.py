@@ -3,7 +3,7 @@ from hashlib import blake2s
 import json
 from ..codec import encode, payload_hash
 from ..errors import ServiceError
-from . import editions, events, live_sources
+from . import editions, events, live_sources, rotation
 
 
 def configure(db):
@@ -31,11 +31,24 @@ def evaluate(db, request, active, policy):
     history = events.current(db, request['scope'], active['epoch'], request['at'])
     digest = blake2s(f"{active['edition']}:{policy.assignment_key(request)}".encode(), digest_size=8).digest()
     bucket = int.from_bytes(digest, 'big') % 10_000
-    ranked = policy.select(active, request['input'], candidate_status, history, bucket)
+    method, shift_index, trial_workshops = resolve_method(db, request)
+    ranked = policy.select(active, request['input'], candidate_status, history, bucket, method)
     return {'edition': active['edition'], 'epoch': active['epoch'], 'bucket': bucket,
             'selected': ranked[0]['key'] if ranked else None, 'results': ranked,
+            'selection_method': method, 'rotation_term': request['input'].get('trial_term'),
+            'rotation_shift': shift_index, 'trial_workshops': trial_workshops,
             'sources': {key: {k: v for k, v in state.items() if k != 'values'}
                         for key, state in candidate_status.items()}}
+
+
+def resolve_method(db, request):
+    """Pin the regular/trial selection method from the fixed rotation table."""
+    ask = request['input']
+    term = ask.get('trial_term')
+    workshop = ask.get('workshop')
+    if term is None or workshop is None:
+        return 'regular', None, []
+    return rotation.method_for(db, term, workshop, request['at'])
 
 
 def parse(data, policy):

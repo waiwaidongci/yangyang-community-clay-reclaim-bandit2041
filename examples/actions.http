@@ -143,3 +143,56 @@ Content-Type: application/json
   "weight_g": 800,
   "max_reject_g": 250
 }
+
+###
+
+# Three-shift rotation: stage the fixed table before the draw (replayable).
+# The response carries peak_foremen and an exact fractional average_worker_trips.
+POST {{base}}/v1/actions/stage-rotation-roster
+Content-Type: application/json
+Idempotency-Key: rotation-term-1
+
+{
+  "term": "term-1",
+  "at": 1000,
+  "workshops": ["a", "b", "c", "d", "e", "f"],
+  "shifts": [
+    {"start": 100, "end": 200, "combos": [["a", "b", "c"], ["a", "b", "e"], ["c", "d", "f"], ["b", "e", "f"]]},
+    {"start": 200, "end": 300, "combos": [["b", "c", "e"], ["b", "c", "d"], ["a", "c", "e"], ["b", "e", "f"]]},
+    {"start": 300, "end": 400, "combos": [["a", "c", "d"], ["b", "c", "e"], ["b", "d", "f"], ["b", "e", "f"]]}
+  ]
+}
+
+###
+
+# Uniform draw over the head combos; the middle and last combos follow the table.
+POST {{base}}/v1/actions/draw-rotation-opening
+Content-Type: application/json
+
+{"term": "term-1", "at": 99}
+
+###
+
+# Foreman lookup: read-only, repeatable, never shifts the schedule or logs a cart.
+POST {{base}}/v1/actions/read-rotation-assignment
+Content-Type: application/json
+
+{"term": "term-1", "workshop": "c", "at": 250}
+
+###
+
+# A dispatch receipt pinned to the roster term and workshop inherits the method.
+POST {{base}}/v1/actions/recommend-reclaim-bin
+Content-Type: application/json
+
+{
+  "scope": "kiln-west",
+  "at": 250,
+  "receipt": "rotation-cart-1",
+  "kiln_area": "west",
+  "clay_body": "stoneware",
+  "weight_g": 800,
+  "max_reject_g": 250,
+  "trial_term": "term-1",
+  "workshop": "c"
+}

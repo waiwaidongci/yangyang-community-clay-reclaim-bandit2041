@@ -98,7 +98,9 @@ LABELS = ('batch_accepted', 'foreign_matter')
 WINDOW = 720
 SHADOW = False
 ACTIONS = dict(stage='stage-clay-reclaim-bins', publish='activate-reclaim-bins', bind='bind-scale-controller',
-               observe='import-clay-weighing', decide='recommend-reclaim-bin', feedback='record-clay-inspection')
+               observe='import-clay-weighing', decide='recommend-reclaim-bin', feedback='record-clay-inspection',
+               rotation_stage='stage-rotation-roster', rotation_draw='draw-rotation-opening',
+               rotation_read='read-rotation-schedule', rotation_assignment='read-rotation-assignment')
 
 
 def option(data):
@@ -119,8 +121,15 @@ def observation(schema, data):
 
 
 def context(data):
-    return {'segment': identifier(data['kiln_area'], 'kiln_area'), 'clay': identifier(data['clay_body'], 'clay_body'),
-            'weight': integer_field(data, 'weight_g', 20000, 1), 'travel': integer_field(data, 'max_reject_g', 20000)}
+    parsed = {'segment': identifier(data['kiln_area'], 'kiln_area'),
+              'clay': identifier(data['clay_body'], 'clay_body'),
+              'weight': integer_field(data, 'weight_g', 20000, 1),
+              'travel': integer_field(data, 'max_reject_g', 20000)}
+    if data.get('trial_term') is not None:
+        parsed['trial_term'] = identifier(data['trial_term'], 'trial_term')
+    if data.get('workshop') is not None:
+        parsed['workshop'] = identifier(data['workshop'], 'workshop')
+    return parsed
 
 
 def invariant(row, frame, query):
@@ -134,8 +143,11 @@ def invariant(row, frame, query):
     return []
 
 
-def select(active, ask, sources, history, bucket):
+def select(active, ask, sources, history, bucket, method='regular'):
     output = []
+    # The trial selection method always applies the low-use exploration term;
+    # the regular method keeps the edition-configured holdout gate unchanged.
+    exploration_on = method == 'trial' or bucket < active['settings']['holdout_bp']
     for key, row in active['entries'].items():
         feed = sources[key]
         if row['area'] != ask['segment'] or ask['clay'] not in row['clays'] or invariant(row, feed, ask):
@@ -148,9 +160,11 @@ def select(active, ask, sources, history, bucket):
         if free < ask['weight'] or value['waste'] > ask['travel'] or failures and failures >= good:
             continue
         quality = (good + 3) / (good + failures + 4)
-        explore = row['priority'] / sqrt(1 + value['trips'] + good + failures) if bucket < active['settings']['holdout_bp'] else 0
-        output.append(choice(key, 40 * quality + free / 2000 + explore, 'explore_clean_bin' if explore else 'reclaim_safely',
+        explore = row['priority'] / sqrt(1 + value['trips'] + good + failures) if exploration_on else 0
+        output.append(choice(key, 40 * quality + free / 2000 + explore,
+                             'explore_clean_bin' if explore else 'reclaim_safely',
                              free_g=free, clean_prior=round(quality, 5), trip_count=value['trips'],
+                             selection_method=method,
                              capacity_after_intake=free - ask['weight'],
                              contamination_headroom=ask['travel'] - value['waste'], observations=good + failures))
     return score_order(output)
